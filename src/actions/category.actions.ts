@@ -148,6 +148,65 @@ export async function createTrainingGroup(input: TrainingGroupInput) {
   return { id: group.id };
 }
 
+export async function updateTrainingGroup(
+  input: TrainingGroupInput & { id: string },
+) {
+  await requireAdminUser();
+  const id = requiredText(input.id, "El grupo", 64);
+  const categoryId = requiredText(input.categoryId, "La categoría", 64);
+  const name = requiredText(input.name, "El nombre del grupo");
+  const scheduleText = requiredText(input.scheduleText, "El horario", 250);
+  const trainingField = requiredText(input.trainingField, "La cancha", 120);
+  const maxCapacity = integerInRange(
+    input.maxCapacity,
+    "La capacidad máxima",
+    1,
+    1000,
+  );
+  const coachId = input.coachId
+    ? requiredText(input.coachId, "El docente", 64)
+    : undefined;
+
+  await prisma.$transaction(async (tx) => {
+    const group = await tx.trainingGroup.findUnique({
+      where: { id },
+      select: { id: true, categoryId: true },
+    });
+    if (!group) {
+      throw new Error("El grupo seleccionado ya no existe.");
+    }
+    if (group.categoryId !== categoryId) {
+      throw new Error("El grupo no pertenece a la categoría seleccionada.");
+    }
+
+    if (coachId) {
+      const coach = await tx.coach.findFirst({
+        where: { id: coachId, active: true },
+        select: { id: true },
+      });
+      if (!coach) {
+        throw new Error("El docente seleccionado no existe o no está activo.");
+      }
+    }
+
+    await tx.trainingGroup.update({
+      where: { id },
+      data: { name, scheduleText, trainingField, maxCapacity },
+    });
+    await tx.trainingGroupCoach.deleteMany({
+      where: { trainingGroupId: id, role: "principal" },
+    });
+    if (coachId) {
+      await tx.trainingGroupCoach.create({
+        data: { trainingGroupId: id, coachId, role: "principal" },
+      });
+    }
+  });
+
+  invalidateCategoryPages();
+  return { id };
+}
+
 export async function deleteCategory(categoryId: string) {
   await requireAdminUser();
   const id = requiredText(categoryId, "La categoría", 64);

@@ -10,6 +10,7 @@ import {
   createTrainingGroup,
   deleteCategory,
   deleteTrainingGroup,
+  updateTrainingGroup,
   upsertCategory,
 } from "@/actions/category.actions";
 import ConfirmModal from "@/components/ui/ConfirmModal";
@@ -60,7 +61,9 @@ type AssignmentDraft = {
 type CoachOption = { id: string; name: string };
 type GroupDraft = {
   name: string;
-  scheduleText: string;
+  selectedDays: string[];
+  startTime: string;
+  endTime: string;
   trainingField: string;
   maxCapacity: string;
   coachId: string;
@@ -77,6 +80,66 @@ type CategoriesClientProps = {
 
 const inputClasses =
   "w-full rounded bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant px-3 py-2 text-body-md text-light-on-surface dark:text-dark-on-surface focus:border-light-primary dark:focus:border-dark-primary focus:ring-1 focus:ring-light-primary dark:focus:ring-dark-primary outline-none";
+
+const weekDays = [
+  { short: "Lun", label: "Lunes" },
+  { short: "Mar", label: "Martes" },
+  { short: "Mié", label: "Miércoles" },
+  { short: "Jue", label: "Jueves" },
+  { short: "Vie", label: "Viernes" },
+  { short: "Sáb", label: "Sábado" },
+  { short: "Dom", label: "Domingo" },
+] as const;
+
+function parseSchedule(schedule: string): {
+  selectedDays: string[];
+  startTime: string;
+  endTime: string;
+} {
+  const dayAliases: Record<string, string> = {
+    Lun: "Lun",
+    Mar: "Mar",
+    Mié: "Mié",
+    Mie: "Mié",
+    Jue: "Jue",
+    Vie: "Vie",
+    Sáb: "Sáb",
+    Sab: "Sáb",
+    Dom: "Dom",
+  };
+  const dayMatches = schedule.match(
+    /\b(Lun|Mar|Mié|Mie|Jue|Vie|Sáb|Sab|Dom)\b/giu,
+  );
+  const selectedDays = weekDays
+    .map(({ short }) => short)
+    .filter((day) =>
+      dayMatches?.some((match) => dayAliases[match] === day),
+    );
+  const timeMatch = schedule.match(
+    /\b(\d{2}:\d{2})\s*[-–]\s*(\d{2}:\d{2})\b/,
+  );
+
+  return {
+    selectedDays,
+    startTime: timeMatch?.[1] ?? "",
+    endTime: timeMatch?.[2] ?? "",
+  };
+}
+
+function composeSchedule(
+  selectedDays: string[],
+  startTime: string,
+  endTime: string,
+): string {
+  if (!selectedDays.length || !startTime || !endTime) return "";
+  const days =
+    selectedDays.length === 1
+      ? selectedDays[0]
+      : selectedDays.length === 2
+        ? `${selectedDays[0]} y ${selectedDays[1]}`
+        : `${selectedDays.slice(0, -1).join(", ")} y ${selectedDays.at(-1)}`;
+  return `${days} ${startTime} - ${endTime}`;
+}
 
 function getBranchClasses(branch: Branch) {
   if (branch === "Mixto") {
@@ -102,7 +165,9 @@ function emptyCategoryDraft(): CategoryDraft {
 function emptyGroupDraft(): GroupDraft {
   return {
     name: "",
-    scheduleText: "",
+    selectedDays: [],
+    startTime: "",
+    endTime: "",
     trainingField: "",
     maxCapacity: "20",
     coachId: "",
@@ -140,6 +205,7 @@ export default function CategoriesClient({
   const [assignmentError, setAssignmentError] = useState("");
   const [groupDrawerOpen, setGroupDrawerOpen] = useState(false);
   const [groupCategoryId, setGroupCategoryId] = useState("");
+  const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
   const [groupDraft, setGroupDraft] = useState<GroupDraft>(emptyGroupDraft);
   const [groupError, setGroupError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
@@ -147,6 +213,11 @@ export default function CategoriesClient({
   const [notice, setNotice] = useState("");
   const [pendingDeletion, setPendingDeletion] = useState<PendingDeletion | null>(null);
   const [isDeleting, startDeleteTransition] = useTransition();
+  const groupSchedulePreview = composeSchedule(
+    groupDraft.selectedDays,
+    groupDraft.startTime,
+    groupDraft.endTime,
+  );
 
   const filteredCategories = useMemo(() => {
     const search = query.trim().toLocaleLowerCase("es");
@@ -306,18 +377,67 @@ export default function CategoriesClient({
     }
   }
 
-  function openGroupDrawer(category: Category) {
+  function openGroupDrawer(category: Category, group?: TrainingGroup) {
+    const parsedSchedule = parseSchedule(group?.schedule ?? "");
     setGroupCategoryId(category.id);
-    setGroupDraft(emptyGroupDraft());
+    setEditingGroupId(group?.id ?? null);
+    setGroupDraft(
+      group
+        ? {
+            name: group.name,
+            selectedDays: parsedSchedule.selectedDays,
+            startTime: parsedSchedule.startTime,
+            endTime: parsedSchedule.endTime,
+            trainingField: group.pitch,
+            maxCapacity: String(group.capacity),
+            coachId: group.coaches[0]?.coachId ?? "",
+          }
+        : emptyGroupDraft(),
+    );
     setGroupError("");
     setGroupDrawerOpen(true);
     setOpenMenuId(null);
   }
 
+  function toggleGroupDay(day: string) {
+    setGroupDraft((current) => ({
+      ...current,
+      selectedDays: weekDays
+        .map(({ short }) => short)
+        .filter(
+          (short) =>
+            short === day
+              ? !current.selectedDays.includes(short)
+              : current.selectedDays.includes(short),
+        ),
+    }));
+  }
+
   async function saveGroup() {
     const maxCapacity = Number(groupDraft.maxCapacity);
-    if (!groupCategoryId || !groupDraft.name.trim() || !groupDraft.scheduleText.trim() || !groupDraft.trainingField.trim()) {
+    const scheduleText = composeSchedule(
+      groupDraft.selectedDays,
+      groupDraft.startTime,
+      groupDraft.endTime,
+    );
+    if (
+      !groupCategoryId ||
+      !groupDraft.name.trim() ||
+      !groupDraft.trainingField.trim()
+    ) {
       setGroupError("Completa el nombre, horario y cancha del grupo.");
+      return;
+    }
+    if (!groupDraft.selectedDays.length) {
+      setGroupError("Selecciona al menos un día.");
+      return;
+    }
+    if (!groupDraft.startTime || !groupDraft.endTime) {
+      setGroupError("Selecciona la hora de inicio y la hora de fin.");
+      return;
+    }
+    if (groupDraft.endTime <= groupDraft.startTime) {
+      setGroupError("La hora de fin debe ser posterior a la hora de inicio.");
       return;
     }
     if (!Number.isInteger(maxCapacity) || maxCapacity < 1) {
@@ -327,17 +447,26 @@ export default function CategoriesClient({
 
     setIsSaving(true);
     try {
-      await createTrainingGroup({
+      const groupInput = {
         categoryId: groupCategoryId,
         name: groupDraft.name,
-        scheduleText: groupDraft.scheduleText,
+        scheduleText,
         trainingField: groupDraft.trainingField,
         maxCapacity,
         coachId: groupDraft.coachId || undefined,
-      });
+      };
+      if (editingGroupId) {
+        await updateTrainingGroup({ id: editingGroupId, ...groupInput });
+      } else {
+        await createTrainingGroup(groupInput);
+      }
       setGroupDrawerOpen(false);
       router.refresh();
-      announce("Grupo de entrenamiento creado correctamente.");
+      announce(
+        editingGroupId
+          ? "Grupo de entrenamiento actualizado correctamente."
+          : "Grupo de entrenamiento creado correctamente.",
+      );
     } catch (error) {
       setGroupError(getErrorMessage(error));
     } finally {
@@ -508,6 +637,10 @@ export default function CategoriesClient({
                                     : "Sin docente asignado"}
                                 </span>
                                 <div className="flex items-center gap-gutter-xs">
+                                  <button type="button" onClick={() => openGroupDrawer(category, group)} className="inline-flex items-center gap-1 font-label text-label-sm text-light-primary dark:text-dark-primary hover:underline">
+                                    <span className="material-symbols-outlined text-title-md" aria-hidden="true">edit</span>
+                                    Editar
+                                  </button>
                                   <button type="button" onClick={() => openAssignmentDrawer(category, group)} className="inline-flex items-center gap-1 font-label text-label-sm text-light-primary dark:text-dark-primary hover:underline">
                                     <span className="material-symbols-outlined text-title-md" aria-hidden="true">manage_accounts</span>
                                     Asignar docente
@@ -700,7 +833,9 @@ export default function CategoriesClient({
               <header className="flex items-center justify-between gap-gutter-sm pb-gutter-sm border-b border-light-outline-variant dark:border-dark-outline-variant">
                 <div className="flex items-center gap-gutter-sm min-w-0">
                   <span className="material-symbols-outlined text-title-lg text-light-primary dark:text-dark-primary" aria-hidden="true">schedule</span>
-                  <h2 id="group-drawer-title" className="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface truncate">Nuevo grupo / horario</h2>
+                  <h2 id="group-drawer-title" className="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface truncate">
+                    {editingGroupId ? "Editar grupo / horario" : "Nuevo grupo / horario"}
+                  </h2>
                 </div>
                 <button type="button" onClick={() => setGroupDrawerOpen(false)} aria-label="Cerrar panel de grupo" className="inline-flex items-center justify-center w-8 h-8 rounded text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container-high">
                   <span className="material-symbols-outlined text-title-lg" aria-hidden="true">close</span>
@@ -710,10 +845,64 @@ export default function CategoriesClient({
                 <span className="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Nombre del grupo</span>
                 <input value={groupDraft.name} onChange={(event) => setGroupDraft((current) => ({ ...current, name: event.target.value }))} placeholder="Ej. Grupo A" className={inputClasses} />
               </label>
-              <label className="flex flex-col gap-gutter-xs">
-                <span className="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Horario</span>
-                <input value={groupDraft.scheduleText} onChange={(event) => setGroupDraft((current) => ({ ...current, scheduleText: event.target.value }))} placeholder="Ej. Lun, Mié y Vie 16:00 - 17:30" className={inputClasses} />
-              </label>
+              <div className="flex flex-col gap-gutter-xs">
+                <span className="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Días</span>
+                <div className="flex flex-wrap gap-gutter-xs">
+                  {weekDays.map(({ short, label }) => {
+                    const selected = groupDraft.selectedDays.includes(short);
+                    return (
+                      <button
+                        key={short}
+                        type="button"
+                        aria-label={label}
+                        aria-pressed={selected}
+                        onClick={() => toggleGroupDay(short)}
+                        className={`rounded-full border px-3 py-1.5 font-label text-label-md transition-colors ${
+                          selected
+                            ? "border-light-primary bg-light-primary text-light-on-primary dark:border-dark-primary dark:bg-dark-primary dark:text-dark-on-primary"
+                            : "border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface dark:border-dark-outline-variant dark:bg-dark-surface-container-low dark:text-dark-on-surface"
+                        }`}
+                      >
+                        {short}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-gutter-sm">
+                <label className="flex flex-col gap-gutter-xs">
+                  <span className="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Hora inicio</span>
+                  <input
+                    type="time"
+                    value={groupDraft.startTime}
+                    onChange={(event) =>
+                      setGroupDraft((current) => ({
+                        ...current,
+                        startTime: event.target.value,
+                      }))
+                    }
+                    className={inputClasses}
+                  />
+                </label>
+                <label className="flex flex-col gap-gutter-xs">
+                  <span className="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Hora fin</span>
+                  <input
+                    type="time"
+                    value={groupDraft.endTime}
+                    min={groupDraft.startTime || undefined}
+                    onChange={(event) =>
+                      setGroupDraft((current) => ({
+                        ...current,
+                        endTime: event.target.value,
+                      }))
+                    }
+                    className={inputClasses}
+                  />
+                </label>
+              </div>
+              <p className="rounded bg-light-surface-container dark:bg-dark-surface-container-high px-3 py-2 font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                Horario a guardar: {groupSchedulePreview || "Selecciona días y horas"}
+              </p>
               <label className="flex flex-col gap-gutter-xs">
                 <span className="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Cancha</span>
                 <input value={groupDraft.trainingField} onChange={(event) => setGroupDraft((current) => ({ ...current, trainingField: event.target.value }))} placeholder="Ej. Cancha 1" className={inputClasses} />
