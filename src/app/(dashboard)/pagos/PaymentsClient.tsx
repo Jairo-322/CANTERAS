@@ -62,6 +62,37 @@ const paymentMethods: { name: PaymentMethod; label: string; icon: string }[] = [
 const inputClasses =
   "w-full rounded bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant px-3 py-2 text-body-md text-light-on-surface dark:text-dark-on-surface focus:border-light-primary dark:focus:border-dark-primary focus:ring-1 focus:ring-light-primary dark:focus:ring-dark-primary outline-none";
 
+const PAGE_SIZE = 10;
+
+function paginationItems(currentPage: number, pageCount: number) {
+  if (pageCount <= 7) {
+    return Array.from({ length: pageCount }, (_, index) => index + 1);
+  }
+  if (currentPage <= 4) {
+    return [1, 2, 3, 4, 5, "end", pageCount] as const;
+  }
+  if (currentPage >= pageCount - 3) {
+    return [
+      1,
+      "start",
+      pageCount - 4,
+      pageCount - 3,
+      pageCount - 2,
+      pageCount - 1,
+      pageCount,
+    ] as const;
+  }
+  return [
+    1,
+    "start",
+    currentPage - 1,
+    currentPage,
+    currentPage + 1,
+    "end",
+    pageCount,
+  ] as const;
+}
+
 function initials(name: string) {
   return name
     .split(" ")
@@ -118,6 +149,7 @@ export default function PaymentsClient({
   const [categoryFilter, setCategoryFilter] = useState("Todas");
   const [conceptFilter, setConceptFilter] = useState("Todos");
   const [statusFilter, setStatusFilter] = useState("Todos");
+  const [currentPage, setCurrentPage] = useState(1);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerPaymentId, setDrawerPaymentId] = useState<string | null>(null);
   const [selectedStudent, setSelectedStudent] = useState<PaymentInvoice | null>(null);
@@ -160,6 +192,29 @@ export default function PaymentsClient({
       return matchesQuery && matchesCategory && matchesConcept && matchesStatus;
     });
   }, [categoryFilter, conceptFilter, payments, query, statusFilter]);
+
+  const pageCount = Math.max(
+    1,
+    Math.ceil(filteredPayments.length / PAGE_SIZE),
+  );
+  const [previousPageCount, setPreviousPageCount] = useState(pageCount);
+  if (previousPageCount !== pageCount) {
+    setPreviousPageCount(pageCount);
+    setCurrentPage((page) => Math.min(page, pageCount));
+  }
+  const safeCurrentPage = Math.min(currentPage, pageCount);
+  const paginatedPayments = filteredPayments.slice(
+    (safeCurrentPage - 1) * PAGE_SIZE,
+    safeCurrentPage * PAGE_SIZE,
+  );
+  const visibleStart =
+    filteredPayments.length === 0
+      ? 0
+      : (safeCurrentPage - 1) * PAGE_SIZE + 1;
+  const visibleEnd = Math.min(
+    safeCurrentPage * PAGE_SIZE,
+    filteredPayments.length,
+  );
 
   function openPaymentDrawer(payment?: PaymentInvoice) {
     setDrawerPaymentId(payment?.id ?? null);
@@ -440,24 +495,36 @@ export default function PaymentsClient({
             <span className="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Buscar alumno, DNI o apoderado</span>
             <div className="relative flex items-center">
               <span className="material-symbols-outlined text-title-md text-light-outline dark:text-dark-outline absolute left-3 pointer-events-none" aria-hidden="true">search</span>
-              <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Ej. Mateo Quispe, 78451230 o Rosa..." className="w-full pl-9 pr-3 py-2 rounded bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant text-body-md text-light-on-surface dark:text-dark-on-surface placeholder:text-light-outline dark:placeholder:text-dark-outline focus:border-light-primary dark:focus:border-dark-primary focus:ring-1 focus:ring-light-primary dark:focus:ring-dark-primary outline-none" />
+              <input type="search" value={query} onChange={(event) => {
+                setQuery(event.target.value);
+                setCurrentPage(1);
+              }} placeholder="Ej. Mateo Quispe, 78451230 o Rosa..." className="w-full pl-9 pr-3 py-2 rounded bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant text-body-md text-light-on-surface dark:text-dark-on-surface placeholder:text-light-outline dark:placeholder:text-dark-outline focus:border-light-primary dark:focus:border-dark-primary focus:ring-1 focus:ring-light-primary dark:focus:ring-dark-primary outline-none" />
             </div>
           </label>
           <label className="lg:col-span-2 flex flex-col gap-gutter-xs">
             <span className="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Categoría</span>
-            <select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)} className={inputClasses}>
+            <select value={categoryFilter} onChange={(event) => {
+              setCategoryFilter(event.target.value);
+              setCurrentPage(1);
+            }} className={inputClasses}>
               <option>Todas</option>{categoryOptions.map((category) => <option key={category}>{category}</option>)}
             </select>
           </label>
           <label className="lg:col-span-3 flex flex-col gap-gutter-xs">
             <span className="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Concepto</span>
-            <select value={conceptFilter} onChange={(event) => setConceptFilter(event.target.value)} className={inputClasses}>
+            <select value={conceptFilter} onChange={(event) => {
+              setConceptFilter(event.target.value);
+              setCurrentPage(1);
+            }} className={inputClasses}>
               <option>Todos</option>{conceptOptions.map((concept) => <option key={concept}>{concept}</option>)}
             </select>
           </label>
           <label className="lg:col-span-2 flex flex-col gap-gutter-xs">
             <span className="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Estado</span>
-            <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className={inputClasses}>
+            <select value={statusFilter} onChange={(event) => {
+              setStatusFilter(event.target.value);
+              setCurrentPage(1);
+            }} className={inputClasses}>
               <option>Todos</option><option>Pagado</option><option>Parcial</option><option>Pendiente</option><option>Vencido</option>
             </select>
           </label>
@@ -472,7 +539,7 @@ export default function PaymentsClient({
                 </tr>
               </thead>
               <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
-                {filteredPayments.map((payment) => (
+                {paginatedPayments.map((payment) => (
                   <tr key={payment.id} className="hover:bg-light-surface-container dark:hover:bg-dark-surface-container-high transition-colors duration-state-change">
                     <td className="py-2.5 px-3 whitespace-nowrap">
                       <div className="flex items-center gap-gutter-sm">
@@ -498,7 +565,7 @@ export default function PaymentsClient({
           {filteredPayments.length === 0 ? (
             <div className="rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-6 text-center font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">No se encontraron registros con los filtros aplicados.</div>
           ) : (
-            filteredPayments.map((payment) => (
+            paginatedPayments.map((payment) => (
               <article key={payment.id} className="rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-gutter-md flex flex-col gap-gutter-sm">
                 <header className="flex items-start justify-between gap-gutter-sm">
                   <div className="flex items-center gap-gutter-sm min-w-0">
@@ -517,6 +584,65 @@ export default function PaymentsClient({
               </article>
             ))
           )}
+        </section>
+
+        <section
+          aria-label="Paginación de pagos"
+          className="flex flex-col gap-gutter-sm sm:flex-row sm:items-center sm:justify-between rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant px-gutter-md py-gutter-sm"
+        >
+          <p className="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            Mostrando {visibleStart}–{visibleEnd} de {filteredPayments.length} registros
+          </p>
+          <div className="flex flex-wrap items-center gap-gutter-xs">
+            <button
+              type="button"
+              onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
+              disabled={safeCurrentPage === 1}
+              className="inline-flex items-center justify-center px-3 py-1.5 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low text-light-on-surface dark:text-dark-on-surface font-label text-label-sm hover:bg-light-surface-container dark:hover:bg-dark-surface-container-high disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              Anterior
+            </button>
+            <nav
+              aria-label="Páginas"
+              className="flex max-w-full items-center gap-gutter-xs overflow-x-auto"
+            >
+              {paginationItems(safeCurrentPage, pageCount).map((item) =>
+                typeof item === "string" ? (
+                  <span
+                    key={item}
+                    aria-hidden="true"
+                    className="px-1 font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                  >
+                    …
+                  </span>
+                ) : (
+                  <button
+                    key={item}
+                    type="button"
+                    onClick={() => setCurrentPage(item)}
+                    aria-current={item === safeCurrentPage ? "page" : undefined}
+                    className={`w-9 h-9 rounded font-label text-label-sm transition-colors ${
+                      item === safeCurrentPage
+                        ? "bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary"
+                        : "border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container dark:hover:bg-dark-surface-container-high"
+                    }`}
+                  >
+                    {item}
+                  </button>
+                ),
+              )}
+            </nav>
+            <button
+              type="button"
+              onClick={() =>
+                setCurrentPage((page) => Math.min(pageCount, page + 1))
+              }
+              disabled={safeCurrentPage === pageCount}
+              className="inline-flex items-center justify-center px-3 py-1.5 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low text-light-on-surface dark:text-dark-on-surface font-label text-label-sm hover:bg-light-surface-container dark:hover:bg-dark-surface-container-high disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              Siguiente
+            </button>
+          </div>
         </section>
       </main>
 
