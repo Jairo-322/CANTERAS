@@ -1,0 +1,4 @@
+- Stack: Next.js (App Router), TypeScript, Tailwind CSS, Prisma ORM y PostgreSQL.
+- Idioma: Toda la interfaz, validaciones y textos en español.
+- Diseño: Respetar estrictamente las clases Tailwind, paleta oscura (azul acero + dark mode) y estructura de los archivos en "_stitch/".
+- Arquitectura: Usar Server Components para lectura de datos y Server Actions en "src/actions/" para guardar/editar. Usar zona horaria "America/Lima" para fechas (asistencia del día y cuotas por vencer en los próximos 7 días).

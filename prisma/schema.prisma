@@ -1,0 +1,230 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum PlayerStatus {
+  activo
+  lesionado
+  inactivo
+}
+
+enum PaymentPlan {
+  regular
+  beca
+}
+
+enum DocumentType {
+  DNI
+  CE
+  Pasaporte
+}
+
+enum CoachRole {
+  principal
+  asistente
+  preparador_fisico
+}
+
+enum EnrollmentStatus {
+  vigente
+  promovido
+  suspendido
+}
+
+enum AttendanceStatus {
+  presente
+  tarde
+  justificada
+  injustificada
+}
+
+enum InvoiceStatus {
+  pendiente
+  parcial
+  pagado
+  vencido
+}
+
+enum UserRole {
+  ADMIN
+  DOCENTE
+}
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         UserRole @default(DOCENTE)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  coachId      String?  @unique
+  coach        Coach?   @relation(fields: [coachId], references: [id], onDelete: SetNull)
+}
+
+model Person {
+  id             String           @id @default(cuid())
+  documentType   DocumentType     @default(DNI)
+  documentNumber String           @unique
+  firstName      String
+  lastName       String
+  birthDate      DateTime?        @db.Date
+  gender         String?
+  phone          String?
+  email          String?
+  photoUrl       String?
+  createdAt      DateTime         @default(now())
+  player         Player?
+  coach          Coach?
+  guardianLinks  PlayerGuardian[] @relation("GuardianPerson")
+}
+
+model Player {
+  id           String             @id @default(cuid())
+  personId     String             @unique
+  position     String
+  dominantFoot String
+  jerseyNumber Int?
+  medicalNotes String?
+  status       PlayerStatus       @default(activo)
+  paymentPlan  PaymentPlan        @default(regular)
+  person       Person             @relation(fields: [personId], references: [id])
+  guardians    PlayerGuardian[]
+  enrollments  PlayerEnrollment[]
+  attendances  Attendance[]
+  invoices     Invoice[]
+}
+
+model PlayerGuardian {
+  id                 String  @id @default(cuid())
+  playerId           String
+  guardianPersonId   String
+  relationship       String
+  isEmergencyContact Boolean @default(false)
+  player             Player  @relation(fields: [playerId], references: [id])
+  guardianPerson     Person  @relation("GuardianPerson", fields: [guardianPersonId], references: [id])
+}
+
+model Coach {
+  id             String               @id @default(cuid())
+  personId       String               @unique
+  licenseLevel   String?
+  specialty      String
+  active         Boolean              @default(true)
+  user           User?
+  person         Person               @relation(fields: [personId], references: [id])
+  trainingGroups TrainingGroupCoach[]
+}
+
+model Season {
+  id             String             @id @default(cuid())
+  name           String
+  startDate      DateTime           @db.Date
+  endDate        DateTime           @db.Date
+  isActive       Boolean            @default(false)
+  trainingGroups TrainingGroup[]
+  enrollments    PlayerEnrollment[]
+}
+
+model Category {
+  id                 String             @id @default(cuid())
+  name               String
+  minAge             Int
+  maxAge             Int
+  referenceBirthYear Int
+  gender             String
+  monthlyFee         Decimal            @db.Decimal(10, 2)
+  trainingGroups     TrainingGroup[]
+  enrollments        PlayerEnrollment[]
+}
+
+model TrainingGroup {
+  id            String               @id @default(cuid())
+  categoryId    String
+  seasonId      String
+  name          String
+  scheduleText  String
+  trainingField String
+  maxCapacity   Int
+  category      Category             @relation(fields: [categoryId], references: [id])
+  season        Season               @relation(fields: [seasonId], references: [id])
+  coaches       TrainingGroupCoach[]
+  enrollments   PlayerEnrollment[]
+  sessions      TrainingSession[]
+}
+
+model TrainingGroupCoach {
+  id              String        @id @default(cuid())
+  trainingGroupId String
+  coachId         String
+  role            CoachRole
+  trainingGroup   TrainingGroup @relation(fields: [trainingGroupId], references: [id])
+  coach           Coach         @relation(fields: [coachId], references: [id])
+
+  @@unique([trainingGroupId, coachId, role])
+}
+
+model PlayerEnrollment {
+  id              String           @id @default(cuid())
+  playerId        String
+  categoryId      String
+  trainingGroupId String
+  seasonId        String
+  enrolledAt      DateTime         @default(now())
+  status          EnrollmentStatus @default(vigente)
+  player          Player           @relation(fields: [playerId], references: [id])
+  category        Category         @relation(fields: [categoryId], references: [id])
+  trainingGroup   TrainingGroup    @relation(fields: [trainingGroupId], references: [id])
+  season          Season           @relation(fields: [seasonId], references: [id])
+
+  @@unique([playerId, seasonId])
+}
+
+model TrainingSession {
+  id              String        @id @default(cuid())
+  trainingGroupId String
+  sessionDate     DateTime
+  topic           String
+  trainingGroup   TrainingGroup @relation(fields: [trainingGroupId], references: [id])
+  attendances     Attendance[]
+}
+
+model Attendance {
+  id                String           @id @default(cuid())
+  trainingSessionId String
+  playerId          String
+  status            AttendanceStatus
+  notes             String?
+  trainingSession   TrainingSession  @relation(fields: [trainingSessionId], references: [id])
+  player            Player           @relation(fields: [playerId], references: [id])
+
+  @@unique([trainingSessionId, playerId])
+}
+
+model Invoice {
+  id          String        @id @default(cuid())
+  playerId    String
+  concept     String
+  periodLabel String
+  dueDate     DateTime      @db.Date
+  amountDue   Decimal       @db.Decimal(10, 2)
+  status      InvoiceStatus @default(pendiente)
+  player      Player        @relation(fields: [playerId], references: [id])
+  payments    Payment[]
+}
+
+model Payment {
+  id            String   @id @default(cuid())
+  invoiceId     String
+  paymentDate   DateTime @default(now())
+  amountPaid    Decimal  @db.Decimal(10, 2)
+  paymentMethod String
+  referenceCode String?
+  notes         String?
+  invoice       Invoice  @relation(fields: [invoiceId], references: [id])
+}
