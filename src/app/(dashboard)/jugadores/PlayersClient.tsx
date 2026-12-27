@@ -101,6 +101,7 @@ export default function PlayersClient({
   const [paymentStatus, setPaymentStatus] = useState("Todos");
   const [page, setPage] = useState(1);
   const [pendingDelete, setPendingDelete] = useState<Player | null>(null);
+  const [isExporting, setIsExporting] = useState(false);
   const [isPending, startTransition] = useTransition();
 
   const filteredPlayers = useMemo(() => {
@@ -192,6 +193,61 @@ export default function PlayersClient({
         );
       }
     });
+  }
+
+  async function exportPlayers() {
+    setIsExporting(true);
+    let objectUrl: string | null = null;
+    let link: HTMLAnchorElement | null = null;
+
+    try {
+      const params = new URLSearchParams({
+        query,
+        sportStatus,
+        paymentStatus,
+      });
+      if (activeCategory) {
+        params.set("categoryId", activeCategory);
+      }
+      const response = await fetch(
+        `/api/jugadores/export?${params.toString()}`,
+      );
+      if (!response.ok) {
+        const errorBody = (await response.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+        throw new Error(
+          errorBody?.error ?? "No se pudo exportar el listado.",
+        );
+      }
+
+      const blob = await response.blob();
+      if (blob.size === 0) {
+        throw new Error("El archivo exportado está vacío.");
+      }
+      objectUrl = URL.createObjectURL(blob);
+      link = document.createElement("a");
+      link.href = objectUrl;
+      const disposition = response.headers.get("Content-Disposition");
+      const filenameMatch = disposition?.match(/filename="([^"]+)"/);
+      link.download = filenameMatch?.[1] ?? "listado-jugadores.xlsx";
+      document.body.appendChild(link);
+      link.click();
+      toast.success("Listado exportado correctamente.");
+    } catch (exportError) {
+      toast.error(
+        exportError instanceof Error
+          ? exportError.message
+          : "No se pudo exportar el listado.",
+      );
+    } finally {
+      link?.remove();
+      if (objectUrl) {
+        const urlToRevoke = objectUrl;
+        window.setTimeout(() => URL.revokeObjectURL(urlToRevoke), 0);
+      }
+      setIsExporting(false);
+    }
   }
 
   function renderActions(player: Player) {
@@ -374,11 +430,14 @@ export default function PlayersClient({
         <div className="lg:col-span-2 flex items-center justify-end">
           <button
             type="button"
-            onClick={() => toast.success("Listado exportado correctamente.")}
+            onClick={exportPlayers}
+            disabled={isExporting}
             className="w-full inline-flex items-center justify-center gap-gutter-xs px-3 py-2 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-high text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container dark:hover:bg-dark-surface-container-highest transition-colors"
           >
             <span className="material-symbols-outlined text-title-md text-light-primary dark:text-dark-primary" aria-hidden="true">download</span>
-            <span className="font-label text-label-lg whitespace-nowrap">Exportar listado</span>
+            <span className="font-label text-label-lg whitespace-nowrap">
+              {isExporting ? "Exportando..." : "Exportar listado"}
+            </span>
           </button>
         </div>
       </section>
